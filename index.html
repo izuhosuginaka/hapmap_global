@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>hapmap_global - みんなでつくるAI地図アプリ</title>
+  <meta property="og:title" content="hapmap_global - みんなでつくるAI地図アプリ" />
+  <meta property="og:description" content="好きな写真からAIが好みのお店を提案！みんなのお気に入りを共有できるAI地図アプリ" />
+  <meta name="twitter:card" content="summary" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
+    body, html { height: 100%; width: 100%; overflow: hidden; background: #e5e5ea; }
+    #map { height: 100%; width: 100%; z-index: 1; }
+    .panel {
+      position: fixed; bottom: 14px; left: 10px; right: 10px; z-index: 1000;
+      background: rgba(255, 255, 255, 0.96); border-radius: 20px; padding: 12px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.18); display: flex; flex-direction: column; gap: 8px;
+    }
+    .status-bar { font-size: 12px; color: #333; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .progress-wrap { flex: 1; height: 7px; background: #e0e0e5; border-radius: 4px; overflow: hidden; }
+    .progress-fill { height: 100%; width: 0%; background: #007aff; transition: width 0.2s; }
+    .badge-ai { background: #e8f2ff; color: #0066cc; padding: 3px 8px; border-radius: 10px; font-weight: 700; font-size: 11px; white-space: nowrap; }
+    .thumbs { display: flex; gap: 6px; overflow-x: auto; }
+    .thumbs img { width: 46px; height: 46px; object-fit: cover; border-radius: 8px; border: 1px solid #ddd; flex-shrink: 0; }
+    .slider-header { display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; }
+    input[type="range"] { width: 100%; accent-color: #ff6b00; }
+    .btn-row { display: flex; gap: 8px; }
+    .btn-main, .btn-add {
+      flex: 1; color: #fff; font-weight: 700; font-size: 13px; padding: 11px 6px;
+      border-radius: 12px; text-align: center; border: none; cursor: pointer; display: block;
+    }
+    .btn-main { background: linear-gradient(135deg, #007aff, #0051d5); }
+    .btn-add { background: linear-gradient(135deg, #34c759, #248a3d); }
+    input[type="file"] { display: none; }
+    .btn-loc, .btn-sync {
+      position: fixed; right: 14px; z-index: 1000; width: 42px; height: 42px;
+      border-radius: 50%; background: #fff; border: none; box-shadow: 0 4px 12px rgba(0,0,0,0.2); font-size: 18px; color: #007aff;
+    }
+    .btn-loc { top: 16px; }
+    .btn-sync { top: 66px; font-size: 16px; color: #34c759; }
+    .u-dot { width: 18px; height: 18px; border-radius: 50%; background: #007aff; border: 3px solid #fff; box-shadow: 0 0 0 6px rgba(0,122,255,0.3); transform: translate(-50%, -50%); }
+    .hap-pin-wrap { display: inline-flex; flex-direction: column; align-items: center; transform: translate(-50%, -100%); filter: drop-shadow(0 4px 6px rgba(0,0,0,0.3)); }
+    .hap-pin-body { display: inline-flex; align-items: center; gap: 4px; padding: 5px 10px; border-radius: 999px; color: #fff; font-weight: 800; font-size: 12px; white-space: nowrap; width: max-content; border: 2px solid #fff; }
+    .pin-ex { background: linear-gradient(135deg, #ff416c, #ff4b2b); }
+    .pin-nw { background: linear-gradient(135deg, #7f00ff, #e100ff); }
+    .pin-rk { background: rgba(0,0,0,0.25); padding: 1px 6px; border-radius: 999px; font-size: 11px; }
+    .pin-tg { background: #ffd600; color: #111; font-size: 9px; padding: 1px 4px; border-radius: 5px; }
+    .hap-pin-tip { width: 0; height: 0; margin-top: -1px; border-left: 6px solid transparent; border-right: 6px solid transparent; }
+    .tip-ex { border-top: 7px solid #ff4b2b; }
+    .tip-nw { border-top: 7px solid #c800ff; }
+    .modal {
+      display: none; position: fixed; inset: 0; z-index: 2000; background: rgba(0,0,0,0.55);
+      align-items: center; justify-content: center; padding: 16px;
+    }
+    .modal-box {
+      background: #fff; border-radius: 18px; width: 100%; max-width: 360px; padding: 16px;
+      display: flex; flex-direction: column; gap: 10px; box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+    }
+    .modal-box input[type="text"] {
+      width: 100%; padding: 10px; border: 1px solid #ccc; border-radius: 10px; font-size: 14px;
+    }
+    .modal-btns { display: flex; gap: 8px; }
+    .modal-btns button { flex: 1; padding: 10px; border-radius: 10px; border: none; font-weight: 700; font-size: 14px; }
+  </style>
+</head>
+<body>
+<div id="map"></div>
+<button class="btn-loc" id="locBtn" title="現在地へ移動">◎</button>
+<button class="btn-sync" id="syncBtn" title="クラウド最新化">🔄</button>
+
+<div class="panel">
+  <div class="status-bar">
+    <span id="statusText" style="font-weight:700;">起動中...</span>
+    <div class="progress-wrap" id="progressWrap"><div class="progress-fill" id="progressFill"></div></div>
+    <span class="badge-ai" id="engineBadge">0%</span>
+  </div>
+  <div class="thumbs" id="thumbContainer" style="display:none;"></div>
+  <div>
+    <div class="slider-header"><span>新規開拓（冒険度 ε）</span><span id="epsilonVal" style="color:#ff6b00;">25%</span></div>
+    <input type="range" id="epsilonSlider" min="0" max="1" step="0.05" value="0.25" />
+  </div>
+  <div class="btn-row">
+    <label class="btn-main">＋ 好み写真で検索<input type="file" id="imageInput" accept="image/*" multiple /></label>
+    <button class="btn-add" id="addModeBtn">＋ お店登録</button>
+  </div>
+</div>
+
+<div class="modal" id="addModal">
+  <div class="modal-box">
+    <div style="font-weight:800;font-size:16px;">みんなに共有するお店を登録</div>
+    <div id="modalDist" style="font-size:12px;font-weight:700;color:#007aff;"></div>
+    <input type="text" id="shopName" maxlength="40" placeholder="店名（40文字以内）" />
+    <input type="text" id="shopCat" maxlength="20" placeholder="ジャンル（例：スープカレー、カフェ）" />
+    <label style="background:#f2f2f7;padding:10px;border-radius:10px;text-align:center;font-size:13px;font-weight:700;color:#007aff;display:block;cursor:pointer;">
+      📷 お店・料理の写真を選ぶ（必須・最大3枚）
+      <input type="file" id="shopImgInput" accept="image/*" multiple />
+    </label>
+    <div id="shopImgPreview" style="display:flex;gap:6px;overflow-x:auto;justify-content:center;"></div>
+    <div style="font-size:11px;color:#666;text-align:center;">※AI安全性チェックにより不適切な画像は登録できません</div>
+    <div class="modal-btns">
+      <button id="cancelAdd" style="background:#e5e5ea;color:#333;">キャンセル</button>
+      <button id="saveAdd" style="background:#007aff;color:#fff;">共有登録する</button>
+    </div>
+  </div>
+</div>
+
+<script>window.onerror = (m, u, l) => alert("エラー(" + l + "行目): " + m);</script>
+
+<script>
+  const SUPABASE_URL = "https://cbcfmwuxrppxdzfizmkh.supabase.co";
+  const SUPABASE_ANON_KEY = "sb_publishable_VrA83Iqj0xAOvH1xgn1aOg_UL0Ygmkw";
+
+  const SL = String.fromCharCode(47);
+  let sb = null, currentUserId = null, nsfwModel = null;
+  let shops = new Array();
+  let map, layer, poiLayer, uMark, net, deep = false, uVecs = new Array();
+  let addMode = false, tempPoi = null, tempShopImgs = new Array(), tempShopVec = null;
+
+  function setProg(p, t, b) {
+    document.getElementById('progressFill').style.width = p + '%';
+    if (t) document.getElementById('statusText').textContent = t;
+    if (b) document.getElementById('engineBadge').textContent = b;
+  }
+
+  function loadJS(u) {
+    return new Promise((ok, ng) => {
+      const s = document.createElement('script'); s.src = u; s.onload = ok; s.onerror = ng; document.head.appendChild(s);
+    });
+  }
+
+  // HTMLエスケープ（XSS対策）
+  function escHtml(str) {
+    return String(str || "").replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+  }
+
+  // 座標丸め処理（プライバシー保護：約11m精度）
+  function roundCoord(val) {
+    return Math.round(val * 10000) / 10000;
+  }
+
+  function formatDist(lat, lng) {
+    if (!map) return "";
+    const base = uMark ? uMark.getLatLng() : map.getCenter();
+    const m = Math.round(map.distance(base, L.latLng(lat, lng)));
+    return m >= 1000 ? (m / 1000).toFixed(1) + "km" : m + "m";
+  }
+
+  // センシティブ画像判定（NSFWJS）
+  async function checkImageSafe(imgEl) {
+    if (!nsfwModel) return true; // モデル未読込時はフォールバック
+    try {
+      const predictions = await nsfwModel.classify(imgEl);
+      let unsafeScore = 0;
+      predictions.forEach(p => {
+        if (p.className === 'Porn' || p.className === 'Hentai' || p.className === 'Sexy') {
+          unsafeScore += p.probability;
+        }
+      });
+      return unsafeScore < 0.30; // 30%以上でブロック
+    } catch (e) {
+      return true;
+    }
+  }
+
+  function setBlueDot(lat, lng, fly) {
+    const p = new Array(lat, lng);
+    if (!uMark) {
+      const ic = L.divIcon({ className: '', html: '<div class="u-dot"></div>', iconSize: null });
+      uMark = L.marker(p, { icon: ic, zIndexOffset: 1000 }).addTo(map).bindPopup('<b>現在位置（端末内のみ）</b>');
+    } else { uMark.setLatLng(p); }
+    if (fly) map.setView(p, 14);
+  }
+
+  function updateLoc(fly) {
+    if (!navigator.geolocation || !map) return;
+    navigator.geolocation.getCurrentPosition(
+      (pos) => setBlueDot(pos.coords.latitude, pos.coords.longitude, fly),
+      () => { if (fly) setBlueDot(43.0850, 141.3430, true); }
+    );
+  }
+
+  function getImgVec(img) {
+    const c = document.createElement('canvas'); c.width = 4; c.height = 4;
+    const ctx = c.getContext('2d'); ctx.drawImage(img, 0, 0, 4, 4);
+    const d = ctx.getImageData(0, 0, 4, 4).data, v = new Array();
+    for (let i = 0; i < d.length; i += 4) { v.push(d[i]/255, d[i+1]/255, d[i+2]/255); }
+    return v;
+  }
+
+  async function extractVec(im) {
+    if (deep && net) {
+      const act = net.infer(im, true);
+      const arr = Array.from(await act.data());
+      act.dispose();
+      return arr;
+    }
+    return getImgVec(im);
+  }
+
+  function cosSim(a, b) {
+    let dot = 0, na = 0, nb = 0, len = Math.min(a.length, b.length);
+    for (let i = 0; i < len; i++) { dot += a[i]*b[i]; na += a[i]*a[i]; nb += b[i]*b[i]; }
+    return dot / (Math.sqrt(na) * Math.sqrt(nb) + 1e-8);
+  }
+
+  function scaleSim(raw) {
+return Math.max(0, Math.min(1, (raw - 0.15) / 0.50));
+}
+// クラウドから全ユーザーの共有店舗データを取得
+async function fetchGlobalShops(openTargetId) {
+if (!sb) return;
+setProg(60, "クラウドから共有データを同期中...", "同期中");
+const { data, error } = await sb
+.from('global_shops')
+.select('*')
+.order('created_at', { ascending: false })
+.limit(200);
+if (error) {
+setProg(100, "クラウド読込エラー: " + error.message, "Error");
+return;
+}
+shops = data || new Array();
+if (uVecs.length) {
+match(openTargetId);
+} else {
+drawPins(shops.map((s, i) => Object.assign({}, s, { rank: i + 1, exp: false })), openTargetId);
+}
+setProg(100, "共有マップ同期完了（全" + shops.length + "件）", deep ? "MobileNet AI" : "高速画像AI");
+}
+
+  function drawPins(list, openTargetId) {
+    layer.clearLayers();
+    list.forEach(s => {
+      const pct = s.sc !== undefined ? Math.round(Math.max(0, Math.min(1, s.sc)) * 100) : null;
+      const pctStr = pct !== null ? ' ' + pct + '%' : '';
+
+      const wrap = document.createElement('div');
+      wrap.className = 'hap-pin-wrap';
+      const body = document.createElement('div');
+      body.className = 'hap-pin-body ' + (s.exp ? 'pin-nw' : 'pin-ex');
+
+      const rk = document.createElement('span');
+      rk.className = 'pin-rk';
+      rk.textContent = '#' + s.rank;
+      body.appendChild(rk);
+
+      const lb = document.createElement('span');
+      lb.textContent = (s.cat || '') + pctStr;
+      body.appendChild(lb);
+
+      if (s.exp) {
+        const tg = document.createElement('span');
+        tg.className = 'pin-tg';
+        tg.textContent = '新規開拓';
+        body.appendChild(tg);
+      }
+
+      const tip = document.createElement('div');
+      tip.className = 'hap-pin-tip ' + (s.exp ? 'tip-nw' : 'tip-ex');
+      wrap.appendChild(body);
+      wrap.appendChild(tip);
+
+      const ic = L.divIcon({ className: '', html: wrap, iconSize: null });
+
+      const imgs = Array.isArray(s.img_list) ? s.img_list : new Array();
+      const isMine = currentUserId && s.user_id === currentUserId;
+
+      const box = document.createElement('div');
+      const title = document.createElement('b');
+      title.textContent = (s.name || '') + ' (' + imgs.length + '枚)';
+      box.appendChild(title);
+      box.appendChild(document.createElement('br'));
+
+      const distStr = formatDist(s.lat, s.lng);
+      if (distStr) {
+        const db = document.createElement('span');
+        db.style.cssText = 'display:inline-block;margin-top:3px;margin-right:4px;padding:2px 7px;border-radius:8px;background:#f2f2f7;color:#333;font-weight:700;font-size:11px;';
+        db.textContent = '📍 ' + distStr;
+        box.appendChild(db);
+      }
+
+      if (pct !== null) {
+        const sbBadge = document.createElement('span');
+        sbBadge.style.cssText = 'display:inline-block;margin-top:3px;padding:2px 7px;border-radius:8px;background:#eef6ff;color:#0066cc;font-weight:800;font-size:11px;';
+        sbBadge.textContent = 'AI一致度 ' + pct + '%';
+        box.appendChild(sbBadge);
+      }
+
+      if (imgs.length > 0) {
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex;gap:6px;overflow-x:auto;max-width:200px;margin-top:6px;padding-top:4px;';
+        imgs.forEach((src, idx) => {
+          const item = document.createElement('div');
+          item.style.cssText = 'position:relative;flex-shrink:0;';
+          const im = document.createElement('img');
+          im.src = src;
+          im.style.cssText = 'width:120px;height:80px;object-fit:cover;border-radius:6px;display:block;';
+          item.appendChild(im);
+          if (isMine) {
+            const delImg = document.createElement('button');
+            delImg.textContent = '×';
+            delImg.style.cssText = 'position:absolute;top:3px;right:3px;width:20px;height:20px;border-radius:50%;background:rgba(0,0,0,0.75);color:#fff;border:1px solid #fff;font-size:11px;font-weight:bold;line-height:1;padding:0;';
+            delImg.onclick = () => deletePhoto(s.id, idx);
+            item.appendChild(delImg);
+          }
+          row.appendChild(item);
+        });
+        box.appendChild(row);
+      }
+
+      if (isMine) {
+        const addLbl = document.createElement('label');
+        addLbl.style.cssText = 'display:block;margin-top:8px;width:100%;padding:6px;background:#34c759;color:#fff;border-radius:6px;font-weight:bold;font-size:12px;text-align:center;cursor:pointer;';
+        addLbl.textContent = '📷 写真を追加';
+        const fin = document.createElement('input');
+        fin.type = 'file';
+        fin.accept = 'image/*';
+        fin.multiple = true;
+        fin.style.display = 'none';
+        fin.onchange = (e) => addMorePhotos(e, s.id);
+        addLbl.appendChild(fin);
+        box.appendChild(addLbl);
+
+        const delBtn = document.createElement('button');
+        delBtn.textContent = '🗑️ 自分の登録を削除';
+        delBtn.style.cssText = 'margin-top:5px;width:100%;padding:6px;background:#ff3b30;color:#fff;border:none;border-radius:6px;font-weight:bold;font-size:12px;';
+        delBtn.onclick = () => deleteShop(s.id);
+        box.appendChild(delBtn);
+      } else {
+        const note = document.createElement('div');
+        note.style.cssText = 'margin-top:6px;font-size:10px;color:#888;';
+        note.textContent = '🌐 他のユーザーが共有したスポット';
+        box.appendChild(note);
+      }
+
+      const m = L.marker(L.latLng(s.lat, s.lng), { icon: ic }).addTo(layer).bindPopup(box);
+      if (openTargetId && s.id === openTargetId) {
+        m.openPopup();
+      }
+    });
+  }
+
+function match(openTargetId) {
+if (!uVecs.length || !shops.length) return;
+const dim = uVecs[0].length, avg = new Array(dim).fill(0);
+uVecs.forEach(v => { for (let i = 0; i < dim; i++) avg[i] += v[i] / uVecs.length; });
+const validShops = shops.filter(s => Array.isArray(s.vec) && s.vec.length === dim);
+if (!validShops.length) return;
+const scored = validShops.map(s => Object.assign({}, s, { sc: scaleSim(cosSim(avg, s.vec)) })).sort((a,b) => b.sc - a.sc);
+const eps = parseFloat(document.getElementById('epsilonSlider').value);
+const res = scored.slice(0, 3).map((s, i) => Object.assign({}, s, { rank: i + 1, exp: false }));
+const rest = scored.slice(3);
+if (rest.length) {
+const isExp = Math.random() < eps;
+const pick = isExp ? rest[Math.floor(Math.random() * rest.length)] : rest[0];
+res.push(Object.assign({}, pick, { rank: res.length + 1, exp: isExp }));
+}
+drawPins(res, openTargetId);
+}
+// 実在店舗検索（現在地から半径500m以内・近い順20件）
+async function loadRealShops() {
+poiLayer.clearLayers();
+setProg(50, "現在地から近いお店（上位20件）を検索中...", "検索中");
+const center = uMark ? uMark.getLatLng() : map.getCenter();
+const q = '[out:json][timeout:5];node["amenity"~"restaurant|cafe|fast_food|bar|pub|izakaya"]["name"](around:500,' + center.lat + ',' + center.lng + ');out body 50;';
+const url = "https:" + SL + SL + "overpass-api.de" + SL + "api" + SL + "interpreter?data=" + encodeURIComponent(q);
+try {
+const res = await fetch(url);
+const data = await res.json();
+if (!data.elements || data.elements.length === 0) {
+setProg(100, "半径500m以内にお店が見つかりませんでした", "0件");
+return;
+}
+const nearest = data.elements.map(el => {
+const dist = Math.round(map.distance(center, new Array(el.lat, el.lon)));
+return Object.assign({}, el, { dist: dist });
+}).sort((a, b) => a.dist - b.dist).slice(0, 20);
+nearest.forEach(el => {
+const name = el.tags.name;
+const cat = el.tags.cuisine || el.tags.amenity || "グルメ";
+const marker = L.circleMarker(new Array(el.lat, el.lon), {
+radius: 9, color: "#fff", weight: 2, fillColor: "#34c759", fillOpacity: 0.9
+}).addTo(poiLayer);
+marker.on('click', () => {
+tempPoi = { name: name, cat: cat, lat: el.lat, lng: el.lon };
+document.getElementById('modalDist').textContent = "📍 現在地から 約" + formatDist(el.lat, el.lon);
+document.getElementById('shopName').value = name;
+document.getElementById('shopCat').value = cat;
+document.getElementById('addModal').style.display = 'flex';
+});
+});
+setProg(100, "近い順" + nearest.length + "件を表示中（緑の丸をタップ！）", "選択待ち");
+} catch (e) {
+setProg(100, "検索タイムアウト（もう一度お試しください）", "Error");
+}
+}
+async function start() {
+try {
+setProg(15, "地図読込中...", "15%");
+const base = "https:" + SL + SL + "unpkg.com" + SL + "leaflet@1.9.4" + SL + "dist" + SL;
+const lk = document.createElement('link'); lk.rel = 'stylesheet'; lk.href = base + "leaflet.css"; document.head.appendChild(lk);
+await loadJS(base + "leaflet.js");
+map = L.map('map', { zoomControl: false }).setView(new Array(43.0850, 141.3430), 14);
+const tile = "https:" + SL + SL + "{s}.tile.openstreetmap.org" + SL + "{z}" + SL + "{x}" + SL + "{y}.png";
+L.tileLayer(tile, { maxZoom: 19 }).addTo(map);
+layer = L.layerGroup().addTo(map);
+poiLayer = L.layerGroup().addTo(map);
+setBlueDot(43.0850, 141.3430, false);
+updateLoc(false);
+      setProg(35, "クラウド認証中...", "35%");
+      await loadJS("https:" + SL + SL + "cdn.jsdelivr.net" + SL + "npm" + SL + "@supabase" + SL + "supabase-js@2" + SL + "dist" + SL + "umd" + SL + "supabase.min.js")
+        .catch(() => { throw new Error("Supabase通信ライブラリの読込に失敗しました"); });
+      sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+      let { data: { session } } = await sb.auth.getSession();
+      if (!session) {
+        const { data: authData, error: authErr } = await sb.auth.signInAnonymously();
+        if (authErr) throw new Error("匿名認証エラー: " + authErr.message);
+        session = authData.session;
+      }
+      currentUserId = session.user.id;
+
+      setProg(60, "AIエンジン読込中...", "60%");
+      const cdn = "https:" + SL + SL + "cdn.jsdelivr.net" + SL + "npm" + SL;
+      await loadJS(cdn + "@tensorflow" + SL + "tfjs@4.17.0" + SL + "dist" + SL + "tf.min.js")
+        .catch(() => { throw new Error("TensorFlow.jsの読込に失敗しました"); });
+      await loadJS(cdn + "@tensorflow-models" + SL + "mobilenet@2.1.1" + SL + "dist" + SL + "mobilenet.min.js")
+        .catch(() => { throw new Error("MobileNetの読込に失敗しました"); });
+
+      net = await mobilenet.load({ version: 2, alpha: 0.5 });
+      deep = true;
+
+      try {
+        await loadJS(cdn + "nsfwjs@2.4.2" + SL + "dist" + SL + "nsfwjs.min.js");
+        if (window.nsfwjs) {
+          nsfwModel = await nsfwjs.load();
+        }
+      } catch (e) {
+        console.log("NSFWJS fallback");
+      }
+
+      await fetchGlobalShops();
+      setTimeout(() => { document.getElementById('progressWrap').style.display = 'none'; }, 1000);
+} catch (err) {
+setProg(100, "初期化エラー: " + err.message, "Error");
+}
+}
+document.getElementById('locBtn').addEventListener('click', () => updateLoc(true));
+document.getElementById('syncBtn').addEventListener('click', () => fetchGlobalShops());
+document.getElementById('epsilonSlider').addEventListener('input', (e) => {
+document.getElementById('epsilonVal').textContent = Math.round(e.target.value * 100) + "%";
+if (uVecs.length) match();
+});
+// 好み写真で検索（ローカル端末内のみで解析・外部送信なし）
+document.getElementById('imageInput').addEventListener('change', async (e) => {
+const files = Array.from(e.target.files).slice(0, 5);
+if (!files.length) return;
+uVecs = new Array();
+const box = document.getElementById('thumbContainer');
+box.innerHTML = ''; box.style.display = 'flex';
+setProg(30, "AIが好みを解析中...", "解析中");
+for (const f of files) {
+const url = URL.createObjectURL(f);
+const im = new Image(); im.src = url;
+await new Promise(r => { im.onload = r; });
+const th = document.createElement('img'); th.src = url; box.appendChild(th);
+uVecs.push(await extractVec(im));
+}
+match();
+setProg(100, files.length + "枚からマッチング完了！", deep ? "MobileNet AI" : "高速画像AI");
+});
+document.getElementById('addModeBtn').addEventListener('click', () => {
+addMode = !addMode;
+document.getElementById('addModeBtn').textContent = addMode ? "検索終了" : "＋ お店登録";
+if (addMode) {
+loadRealShops();
+} else {
+poiLayer.clearLayers();
+setProg(100, "登録モードを終了しました", deep ? "MobileNet AI" : "高速画像AI");
+}
+});
+// 登録写真の選択＆センシティブ画像ブロック
+document.getElementById('shopImgInput').addEventListener('change', async (e) => {
+const files = Array.from(e.target.files).slice(0, 3);
+if (!files.length) return;
+tempShopImgs = new Array();
+const vecs = new Array();
+const preview = document.getElementById('shopImgPreview');
+preview.innerHTML = 'AI安全性チェック中...';
+for (const f of files) {
+const url = URL.createObjectURL(f);
+const im = new Image(); im.src = url;
+await new Promise(r => { im.onload = r; });
+// センシティブ画像チェック
+const isSafe = await checkImageSafe(im);
+if (!isSafe) {
+alert("⚠️ センシティブ（不適切）な画像が含まれている可能性があるため登録できません。別の写真を選択してください。");
+tempShopImgs = new Array();
+tempShopVec = null;
+preview.innerHTML = '';
+e.target.value = '';
+return;
+}
+const c = document.createElement('canvas'); c.width = 140; c.height = 95;
+c.getContext('2d').drawImage(im, 0, 0, 140, 95);
+tempShopImgs.push(c.toDataURL('image/jpeg', 0.65));
+vecs.push(await extractVec(im));
+}
+const dim = vecs[0].length;
+const avgVec = new Array(dim).fill(0);
+vecs.forEach(v => { for (let i = 0; i < dim; i++) avgVec[i] += v[i] / vecs.length; });
+tempShopVec = avgVec;
+preview.innerHTML = tempShopImgs.map(src => '').join('');
+});
+document.getElementById('cancelAdd').addEventListener('click', () => {
+document.getElementById('addModal').style.display = 'none';
+tempShopImgs = new Array(); tempShopVec = null;
+document.getElementById('shopImgPreview').innerHTML = '';
+});
+// クラウドへ新規共有登録
+document.getElementById('saveAdd').addEventListener('click', async () => {
+const name = document.getElementById('shopName').value.trim();
+const cat = document.getElementById('shopCat').value.trim() || "グルメ";
+if (!name || !tempPoi || !tempShopImgs.length || !tempShopVec) {
+alert("店名と写真（1枚以上）を登録してください");
+return;
+}
+const btn = document.getElementById('saveAdd');
+btn.disabled = true; btn.textContent = "送信中...";
+const { data, error } = await sb.from('global_shops').insert([{
+user_id: currentUserId,
+name: name,
+cat: cat,
+lat: roundCoord(tempPoi.lat),
+lng: roundCoord(tempPoi.lng),
+img_list: tempShopImgs,
+vec: tempShopVec
+}]).select();
+btn.disabled = false; btn.textContent = "共有登録する";
+if (error) {
+alert("登録エラー: " + error.message);
+return;
+}
+document.getElementById('addModal').style.display = 'none';
+tempShopImgs = new Array(); tempShopVec = null;
+document.getElementById('shopImgPreview').innerHTML = '';
+poiLayer.clearLayers();
+addMode = false;
+document.getElementById('addModeBtn').textContent = "＋ お店登録";
+const newId = data && data[0] ? data[0].id : null;
+await fetchGlobalShops(newId);
+setProg(100, "「" + name + "」をみんなに共有登録しました！", deep ? "MobileNet AI" : "高速画像AI");
+});
+// 自分が登録した店舗の削除（RLSにより他人データはDB側でも拒否）
+window.deleteShop = async function(id) {
+if (!confirm("自分が登録したこのお店をクラウドから削除しますか？")) return;
+const { error } = await sb.from('global_shops').delete().eq('id', id);
+if (error) {
+alert("削除エラー: " + error.message);
+return;
+}
+map.closePopup();
+await fetchGlobalShops();
+setProg(100, "自分の登録店舗を削除しました", deep ? "MobileNet AI" : "高速画像AI");
+};
+// 自分が登録した店舗の個別写真削除
+window.deletePhoto = async function(id, photoIdx) {
+const target = shops.find(s => s.id === id);
+if (!target) return;
+const imgs = Array.isArray(target.img_list) ? target.img_list.slice() : new Array();
+if (imgs.length <= 1) {
+alert("共有スポットには最低1枚の写真が必要です。お店ごと消す場合は「自分の登録を削除」を押してください。");
+return;
+}
+if (!confirm("この写真（1枚）を削除しますか？")) return;
+imgs.splice(photoIdx, 1);
+const vecs = new Array();
+for (const src of imgs) {
+const im = new Image(); im.src = src;
+await new Promise(r => { im.onload = r; });
+vecs.push(await extractVec(im));
+}
+const dim = vecs[0].length, avgVec = new Array(dim).fill(0);
+vecs.forEach(v => { for (let i = 0; i < dim; i++) avgVec[i] += v[i] / vecs.length; });
+const { error } = await sb.from('global_shops').update({ img_list: imgs, vec: avgVec }).eq('id', id);
+if (error) { alert("更新エラー: " + error.message); return; }
+await fetchGlobalShops(id);
+};
+// 自分が登録した店舗への写真追加（NSFWチェック付き）
+window.addMorePhotos = async function(e, id) {
+const files = Array.from(e.target.files).slice(0, 3);
+if (!files.length) return;
+const target = shops.find(s => s.id === id);
+if (!target) return;
+setProg(40, "AI安全性チェック＆学習中...", "検証中");
+const imgs = Array.isArray(target.img_list) ? target.img_list.slice() : new Array();
+for (const f of files) {
+const url = URL.createObjectURL(f);
+const im = new Image(); im.src = url;
+await new Promise(r => { im.onload = r; });
+const isSafe = await checkImageSafe(im);
+if (!isSafe) {
+alert("⚠️ センシティブ（不適切）な画像が含まれているため追加できません。");
+setProg(100, "追加をキャンセルしました", deep ? "MobileNet AI" : "高速画像AI");
+return;
+}
+const c = document.createElement('canvas'); c.width = 140; c.height = 95;
+c.getContext('2d').drawImage(im, 0, 0, 140, 95);
+imgs.push(c.toDataURL('image/jpeg', 0.65));
+}
+const vecs = new Array();
+for (const src of imgs) {
+const im = new Image(); im.src = src;
+await new Promise(r => { im.onload = r; });
+vecs.push(await extractVec(im));
+}
+const dim = vecs[0].length, avgVec = new Array(dim).fill(0);
+vecs.forEach(v => { for (let i = 0; i < dim; i++) avgVec[i] += v[i] / vecs.length; });
+const { error } = await sb.from('global_shops').update({ img_list: imgs, vec: avgVec }).eq('id', id);
+if (error) { alert("更新エラー: " + error.message); return; }
+await fetchGlobalShops(id);
+};
+start();
+
+</script>
+</body>
+</html>
