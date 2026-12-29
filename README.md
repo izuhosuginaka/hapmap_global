@@ -2,8 +2,8 @@
 
 好きな写真からAIが好みのお店と新しい発見を提案し、ユーザー同士でお気に入りのスポットや写真をリアルタイムに共有できるWeb地図アプリケーションです。
 
-- **公開アプリURL（スマホ推奨）**: https://izuhosuginaka.github.io/hapmap_global
-- **個人完結版（hapmap）**: https://izuhosuginaka.github.io/hapmap
+- **公開アプリURL（スマホ推奨）**: https://izuhosuginaka.github.io/hapmap_global/
+- **個人完結版（hapmap）**: https://izuhosuginaka.github.io/hapmap/
 
 <p align="center">
   <img src="IMG_1255.png" width="160" alt="hapmap_global アイコン" />
