@@ -312,17 +312,24 @@ setProg(100, "共有マップ同期完了（全" + shops.length + "件）", deep
       }
 
       if (isMine) {
-        const addLbl = document.createElement('label');
-        addLbl.style.cssText = 'display:block;margin-top:8px;width:100%;padding:6px;background:#34c759;color:#fff;border-radius:6px;font-weight:bold;font-size:12px;text-align:center;cursor:pointer;';
-        addLbl.textContent = '📷 写真を追加';
-        const fin = document.createElement('input');
-        fin.type = 'file';
-        fin.accept = 'image/*';
-        fin.multiple = true;
-        fin.style.display = 'none';
-        fin.onchange = (e) => addMorePhotos(e, s.id);
-        addLbl.appendChild(fin);
-        box.appendChild(addLbl);
+        if (imgs.length < 10) {
+          const addLbl = document.createElement('label');
+          addLbl.style.cssText = 'display:block;margin-top:8px;width:100%;padding:6px;background:#34c759;color:#fff;border-radius:6px;font-weight:bold;font-size:12px;text-align:center;cursor:pointer;';
+          addLbl.textContent = '📷 写真を追加（残り' + (10 - imgs.length) + '枚）';
+          const fin = document.createElement('input');
+          fin.type = 'file';
+          fin.accept = 'image/*';
+          fin.multiple = true;
+          fin.style.display = 'none';
+          fin.onchange = (e) => addMorePhotos(e, s.id);
+          addLbl.appendChild(fin);
+          box.appendChild(addLbl);
+        } else {
+          const maxNote = document.createElement('div');
+          maxNote.style.cssText = 'margin-top:8px;font-size:11px;color:#34c759;font-weight:bold;text-align:center;';
+          maxNote.textContent = '✅ 写真登録上限（10枚）に達しました';
+          box.appendChild(maxNote);
+        }
 
         const delBtn = document.createElement('button');
         delBtn.textContent = '🗑️ 自分の登録を削除';
@@ -590,13 +597,23 @@ if (error) { alert("更新エラー: " + error.message); return; }
 await fetchGlobalShops(id);
 };
 // 自分が登録した店舗への写真追加（NSFWチェック付き）
-window.addMorePhotos = async function(e, id) {
-const files = Array.from(e.target.files).slice(0, 3);
-if (!files.length) return;
-const target = shops.find(s => s.id === id);
-if (!target) return;
-setProg(40, "AI安全性チェック＆学習中...", "検証中");
-const imgs = Array.isArray(target.img_list) ? target.img_list.slice() : new Array();
+  window.addMorePhotos = async function(e, id) {
+    const target = shops.find(s => s.id === id);
+    if (!target) return;
+    const imgs = Array.isArray(target.img_list) ? target.img_list.slice() : new Array();
+
+    const MAX_PER_USER = 10;
+    const remain = MAX_PER_USER - imgs.length;
+    if (remain <= 0) {
+      alert("1つの店舗に登録できる写真は1人あたり最大" + MAX_PER_USER + "枚までです。");
+      e.target.value = '';
+      return;
+    }
+
+    const files = Array.from(e.target.files).slice(0, remain);
+    if (!files.length) return;
+
+    setProg(40, "AI安全性チェック＆学習中...", "検証中");
 for (const f of files) {
 const url = URL.createObjectURL(f);
 const im = new Image(); im.src = url;
