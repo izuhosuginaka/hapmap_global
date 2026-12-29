@@ -350,23 +350,35 @@ setProg(100, "共有マップ同期完了（全" + shops.length + "件）", deep
     });
   }
 
-function match(openTargetId) {
-if (!uVecs.length || !shops.length) return;
-const dim = uVecs[0].length, avg = new Array(dim).fill(0);
-uVecs.forEach(v => { for (let i = 0; i < dim; i++) avg[i] += v[i] / uVecs.length; });
-const validShops = shops.filter(s => Array.isArray(s.vec) && s.vec.length === dim);
-if (!validShops.length) return;
-const scored = validShops.map(s => Object.assign({}, s, { sc: scaleSim(cosSim(avg, s.vec)) })).sort((a,b) => b.sc - a.sc);
-const eps = parseFloat(document.getElementById('epsilonSlider').value);
-const res = scored.slice(0, 3).map((s, i) => Object.assign({}, s, { rank: i + 1, exp: false }));
-const rest = scored.slice(3);
-if (rest.length) {
-const isExp = Math.random() < eps;
-const pick = isExp ? rest[Math.floor(Math.random() * rest.length)] : rest[0];
-res.push(Object.assign({}, pick, { rank: res.length + 1, exp: isExp }));
-}
-drawPins(res, openTargetId);
-}
+  function match(openTargetId) {
+    if (!uVecs.length || !shops.length) return;
+    const dim = uVecs[0].length, avg = new Array(dim).fill(0);
+    uVecs.forEach(v => { for (let i = 0; i < dim; i++) avg[i] += v[i] / uVecs.length; });
+    const validShops = shops.filter(s => Array.isArray(s.vec) && s.vec.length === dim);
+    if (!validShops.length) return;
+
+    const scored = validShops
+      .map(s => Object.assign({}, s, { sc: scaleSim(cosSim(avg, s.vec)) }))
+      .sort((a, b) => b.sc - a.sc);
+
+    const eps = parseFloat(document.getElementById('epsilonSlider').value);
+
+    // 1. 一致率上位7件（既存深耕）
+    const res = scored.slice(0, 7).map((s, i) => Object.assign({}, s, { rank: i + 1, exp: false }));
+
+    // 2. 8位以下から3件を抽選（各枠ごとに ε でランダム選出、1-ε で残りの最上位を選出）
+    const pool = scored.slice(7);
+    const extraCount = Math.min(3, pool.length);
+    for (let k = 0; k < extraCount; k++) {
+      const isExp = Math.random() < eps;
+      const idx = isExp ? Math.floor(Math.random() * pool.length) : 0;
+      const picked = pool.splice(idx, 1)[0];
+      res.push(Object.assign({}, picked, { rank: res.length + 1, exp: isExp }));
+    }
+
+    drawPins(res, openTargetId);
+  }
+
 // 実在店舗検索（現在地から半径500m以内・近い順20件）
 async function loadRealShops() {
 poiLayer.clearLayers();
