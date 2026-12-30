@@ -27,6 +27,8 @@
     .thumbs { display: flex; gap: 6px; overflow-x: auto; }
     .thumbs img { width: 46px; height: 46px; object-fit: cover; border-radius: 8px; border: 1px solid #ddd; flex-shrink: 0; }
     .slider-header { display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; }
+    .range-row { display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 600; gap: 8px; margin-bottom: 6px; }
+    .range-select { flex: 1; padding: 5px 8px; border-radius: 8px; border: 1px solid #d1d1d6; background: #fff; font-size: 12px; font-weight: 700; color: #111; }
     input[type="range"] { width: 100%; accent-color: #ff6b00; }
     .btn-row { display: flex; gap: 8px; }
     .btn-main, .btn-add {
@@ -80,6 +82,7 @@
   </div>
   <div class="thumbs" id="thumbContainer" style="display:none;"></div>
   <div>
+  <div class="range-row" id="rangeWrap"></div>
     <div class="slider-header"><span>新規開拓（冒険度 ε）</span><span id="epsilonVal" style="color:#ff6b00;">25%</span></div>
     <input type="range" id="epsilonSlider" min="0" max="1" step="0.05" value="0.25" />
   </div>
@@ -222,12 +225,13 @@ setProg(100, "クラウド読込エラー: " + error.message, "Error");
 return;
 }
 shops = data || new Array();
-if (uVecs.length) {
-match(openTargetId);
-} else {
-drawPins(shops.map((s, i) => Object.assign({}, s, { rank: i + 1, exp: false })), openTargetId);
-}
-setProg(100, "共有マップ同期完了（全" + shops.length + "件）", deep ? "MobileNet AI" : "高速画像AI");
+      if (uVecs.length) {
+        match(openTargetId);
+      } else {
+        const list = getFilteredShops();
+        drawPins(list.map((s, i) => Object.assign({}, s, { rank: i + 1, exp: false })), openTargetId);
+        setProg(100, "共有マップ同期完了（範囲内 " + list.length + "件 / 全" + shops.length + "件）", deep ? "MobileNet AI" : "高速画像AI");
+      }
 }
 
   function drawPins(list, openTargetId) {
@@ -349,23 +353,35 @@ setProg(100, "共有マップ同期完了（全" + shops.length + "件）", deep
     });
   }
 
+    function getFilteredShops() {
+    const sel = document.getElementById('rangeSelect');
+    const maxDist = sel ? parseFloat(sel.value) : 10000;
+    if (!maxDist || maxDist <= 0 || !uMark) return shops.slice();
+    const uPos = uMark.getLatLng();
+    return shops.filter(s => map.distance(uPos, L.latLng(s.lat, s.lng)) <= maxDist);
+  }
+
   function match(openTargetId) {
     if (!uVecs.length || !shops.length) return;
     const dim = uVecs[0].length, avg = new Array(dim).fill(0);
     uVecs.forEach(v => { for (let i = 0; i < dim; i++) avg[i] += v[i] / uVecs.length; });
-    const validShops = shops.filter(s => Array.isArray(s.vec) && s.vec.length === dim);
-    if (!validShops.length) return;
+
+    const inRange = getFilteredShops();
+    const validShops = inRange.filter(s => Array.isArray(s.vec) && s.vec.length === dim);
+
+    if (!validShops.length) {
+      layer.clearLayers();
+      setProg(100, "指定範囲内に対象のお店がありません", "0件");
+      return;
+    }
 
     const scored = validShops
       .map(s => Object.assign({}, s, { sc: scaleSim(cosSim(avg, s.vec)) }))
       .sort((a, b) => b.sc - a.sc);
 
     const eps = parseFloat(document.getElementById('epsilonSlider').value);
-
-    // 1. 一致率上位7件（既存深耕）
     const res = scored.slice(0, 7).map((s, i) => Object.assign({}, s, { rank: i + 1, exp: false }));
 
-    // 2. 8位以下から3件を抽選（各枠ごとに ε でランダム選出、1-ε で残りの最上位を選出）
     const pool = scored.slice(7);
     const extraCount = Math.min(3, pool.length);
     for (let k = 0; k < extraCount; k++) {
@@ -375,6 +391,7 @@ setProg(100, "共有マップ同期完了（全" + shops.length + "件）", deep
       res.push(Object.assign({}, picked, { rank: res.length + 1, exp: isExp }));
     }
 
+    setProg(100, "推薦中（範囲内 " + validShops.length + "件）", "MobileNet AI");
     drawPins(res, openTargetId);
   }
 
@@ -428,6 +445,38 @@ layer = L.layerGroup().addTo(map);
 poiLayer = L.layerGroup().addTo(map);
 setBlueDot(43.0850, 141.3430, false);
 updateLoc(false);
+      const rw = document.getElementById('rangeWrap');
+      if (rw && !document.getElementById('rangeSelect')) {
+        const lbl = document.createElement('span');
+        lbl.textContent = '推薦範囲：';
+        const sel = document.createElement('select');
+        sel.id = 'rangeSelect';
+        sel.className = 'range-select';
+        const opts = [
+          { v: '1000', t: '徒歩圏内（1km）' },
+          { v: '3000', t: '近場（3km）' },
+          { v: '10000', t: '市内・お出かけ（10km）' },
+          { v: '0', t: '全国・制限なし（Global）' }
+        ];
+        opts.forEach(o => {
+          const op = document.createElement('option');
+          op.value = o.v;
+          op.textContent = o.t;
+          if (o.v === '10000') op.selected = true;
+          sel.appendChild(op);
+        });
+        sel.onchange = () => {
+          if (uVecs.length) {
+            match();
+          } else {
+            const list = getFilteredShops();
+            drawPins(list.map((s, i) => Object.assign({}, s, { rank: i + 1, exp: false })));
+            setProg(100, "共有マップ表示中（範囲内 " + list.length + "件）", "MobileNet AI");
+          }
+        };
+        rw.appendChild(lbl);
+        rw.appendChild(sel);
+      }
       setProg(35, "クラウド認証中...", "35%");
       await loadJS("https:" + SL + SL + "cdn.jsdelivr.net" + SL + "npm" + SL + "@supabase" + SL + "supabase-js@2" + SL + "dist" + SL + "umd" + SL + "supabase.min.js")
         .catch(() => { throw new Error("Supabase通信ライブラリの読込に失敗しました"); });
