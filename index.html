@@ -516,7 +516,14 @@ setProg(100, "初期化エラー: " + err.message, "Error");
 }
 }
 document.getElementById('locBtn').addEventListener('click', () => updateLoc(true));
-document.getElementById('syncBtn').addEventListener('click', () => fetchGlobalShops());
+document.getElementById('syncBtn').addEventListener('click', () => {
+    uVecs = new Array();
+    const prev = document.getElementById('previewArea');
+    if (prev) prev.innerHTML = '';
+    const inp = document.getElementById('imageInput');
+    if (inp) inp.value = '';
+    fetchGlobalShops();
+  });
 document.getElementById('epsilonSlider').addEventListener('input', (e) => {
 document.getElementById('epsilonVal').textContent = Math.round(e.target.value * 100) + "%";
 if (uVecs.length) match();
